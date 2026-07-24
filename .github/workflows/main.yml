@@ -1,6 +1,6 @@
 name: 将DockerHub镜像复制到GHCR.IO
 
-permissions: write-all        
+permissions: write-all
 
 on:
   workflow_dispatch:
@@ -17,10 +17,14 @@ on:
         description: '推送到GHCR.IO的镜像名称'
         required: true
         default: 'myimage'
+      arch:
+        description: '目标架构（留空则自动匹配运行器架构；如 amd64, arm64, arm/v7）'
+        required: false
+        default: ''
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ inputs.ghcr_image }}  
+  IMAGE_NAME: ${{ inputs.ghcr_image }}
 
 jobs:
   mirror:
@@ -32,19 +36,23 @@ jobs:
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }} 
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 从DockerHub拉取Docker镜像
+      - name: 从DockerHub拉取Docker镜像（指定架构或默认）
         run: |
-          docker pull ${{ inputs.dockerhub_image }}:${{ inputs.tag }}
+          if [ -z "${{ inputs.arch }}" ]; then
+            docker pull ${{ inputs.dockerhub_image }}:${{ inputs.tag }}
+          else
+            docker pull --platform linux/${{ inputs.arch }} ${{ inputs.dockerhub_image }}:${{ inputs.tag }}
+          fi
 
-      - name: 设置小写的 GitHub 用户名
-        run: echo "ACTOR_LOWER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
-      
+      - name: 设置小写的仓库拥有者（组织/用户）
+        run: echo "OWNER_LOWER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+
       - name: 为GitHub容器注册表标记Docker镜像
         run: |
-          docker tag ${{ inputs.dockerhub_image }}:${{ inputs.tag }} ${{ env.REGISTRY }}/${{ env.ACTOR_LOWER }}/${{ env.IMAGE_NAME }}:${{ inputs.tag }}
-      
+          docker tag ${{ inputs.dockerhub_image }}:${{ inputs.tag }} ${{ env.REGISTRY }}/${{ env.OWNER_LOWER }}/${{ env.IMAGE_NAME }}:${{ inputs.tag }}
+
       - name: 将Docker镜像推送到GitHub容器注册表
         run: |
-          docker push ${{ env.REGISTRY }}/${{ env.ACTOR_LOWER }}/${{ env.IMAGE_NAME }}:${{ inputs.tag }}
+          docker push ${{ env.REGISTRY }}/${{ env.OWNER_LOWER }}/${{ env.IMAGE_NAME }}:${{ inputs.tag }}
